@@ -23,6 +23,16 @@ VK_RETURN = 0x0D
 VK_TAB = 0x09
 VK_ESCAPE = 0x1B
 
+# קודי מקשים פיזיים: זהים בכל פריסת מקלדת, בניגוד ל-keysym שמשתנה בעברית.
+CTRL_SHORTCUTS = {
+    0x41: "<<SelectAll>>",  # A
+    0x43: "<<Copy>>",  # C
+    0x56: "<<Paste>>",  # V
+    0x58: "<<Cut>>",  # X
+    0x5A: "<<Undo>>",  # Z
+}
+ALT_MASK = 0x20000
+
 PUL = ctypes.POINTER(ctypes.c_ulong)
 
 
@@ -104,6 +114,17 @@ class App:
         self.text = tk.Text(root, height=12, wrap="word", font=("Segoe UI", 11), undo=True)
         self.text.pack(fill="both", expand=True, padx=10)
         self.text.focus_set()
+        self.text.bind("<Control-KeyPress>", self._on_ctrl_key)
+        self.text.bind("<Button-3>", self._show_menu)
+
+        self.menu = tk.Menu(root, tearoff=0)
+        for label, event in (
+            ("הדבק", "<<Paste>>"),
+            ("העתק", "<<Copy>>"),
+            ("גזור", "<<Cut>>"),
+            ("בחר הכל", "<<SelectAll>>"),
+        ):
+            self.menu.add_command(label=label, command=lambda e=event: self.text.event_generate(e))
 
         row = ttk.Frame(root)
         row.pack(fill="x", **pad)
@@ -127,11 +148,45 @@ class App:
         self.start_btn.pack(side="right")
         ttk.Button(btns, text="עצור (Esc)", command=self.stop).pack(side="right", padx=6)
 
+        ttk.Button(btns, text="הדבק מהלוח", command=self.paste).pack(side="left")
+        ttk.Button(btns, text="נקה", command=self.clear).pack(side="left", padx=6)
+
         self.status = ttk.Label(root, text="מוכן. לחץ 'הקלד', ואז לחץ על התיבה המרוחקת.", foreground="#555")
         self.status.pack(anchor="e", padx=10, pady=(0, 10))
 
     def set_status(self, msg, color="#555"):
         self.root.after(0, lambda: self.status.config(text=msg, foreground=color))
+
+    def _on_ctrl_key(self, event):
+        """מפעיל Ctrl+A/C/V/X/Z לפי המקש הפיזי, כדי שיעבדו גם כשהמקלדת בעברית."""
+        if event.state & ALT_MASK:
+            return None
+        action = CTRL_SHORTCUTS.get(event.keycode)
+        # כשה-keysym הוא אות לטינית, tkinter מטפל בקיצור בעצמו.
+        if action is None or event.keysym.lower() in ("a", "c", "v", "x", "z"):
+            return None
+        self.text.event_generate(action)
+        return "break"
+
+    def _show_menu(self, event):
+        self.text.focus_set()
+        try:
+            self.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu.grab_release()
+
+    def paste(self):
+        try:
+            self.root.clipboard_get()
+        except tk.TclError:
+            self.set_status("אין טקסט בלוח.", "#b00")
+            return
+        self.text.focus_set()
+        self.text.event_generate("<<Paste>>")
+
+    def clear(self):
+        self.text.delete("1.0", "end")
+        self.text.focus_set()
 
     def start(self):
         if self.typing:
